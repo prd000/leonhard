@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from dotenv import load_dotenv
 
 
 @dataclass
@@ -51,13 +50,7 @@ class Config:
 
 
 def load_config(path: Path | str | None = None) -> Config:
-    """Load config from leonhard.yaml, falling back to defaults.
-
-    Automatically loads a .env file from the current directory if present,
-    so API keys can be stored there instead of in environment variables.
-    """
-    load_dotenv(dotenv_path=Path(".env"), override=False)
-
+    """Load config from leonhard.yaml, falling back to defaults."""
     if path is None:
         path = Path("leonhard.yaml")
     else:
@@ -102,24 +95,6 @@ def _validate(raw: dict, path: Path) -> None:
     models = raw.get("models", {})
     if not isinstance(models, dict):
         raise ValueError(f"{path}: 'models' must be a mapping")
-    for slot in ("coding_agent", "evaluator_agent"):
-        val = models.get(slot)
-        if val is not None and (not isinstance(val, str) or not val.strip()):
-            raise ValueError(
-                f"{path}: 'models.{slot}' must be a non-empty string"
-            )
-
-    openrouter = raw.get("openrouter", {})
-    if openrouter:
-        key_env = openrouter.get("api_key_env")
-        if key_env is not None and (not isinstance(key_env, str) or not key_env.strip()):
-            raise ValueError(
-                f"{path}: 'openrouter.api_key_env' must be a non-empty string"
-            )
-
-    commands_dir = raw.get("commands_dir")
-    if commands_dir is not None and not isinstance(commands_dir, str):
-        raise ValueError(f"{path}: 'commands_dir' must be a string")
 
     context = raw.get("context", {})
     if context:

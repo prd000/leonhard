@@ -8,6 +8,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+STATE_DIR = Path(".state")
+PROJECT_FILE = STATE_DIR / "project.md"
+PLAN_FILE = STATE_DIR / "plan.md"
+LOG_FILE = STATE_DIR / "log.md"
+
 # Matches plan item lines: - [ ], - [x], - [~], - [!]
 _ITEM_RE = re.compile(r"^(\s*-\s*)\[( |x|~|!)\]\s+(.+)$")
 
@@ -25,7 +30,7 @@ class StateManager:
         if state_dir is not None:
             self._dir = Path(state_dir)
         else:
-            self._dir = Path(".state")
+            self._dir = STATE_DIR
 
     @property
     def project_file(self) -> Path:
@@ -98,20 +103,10 @@ class StateManager:
         """Rewrite a single plan item's status marker in-place."""
         lines = self.read_plan().splitlines(keepends=True)
         line = lines[line_index]
-        # Preserve the original line ending (handles CRLF on Windows)
-        if line.endswith("\r\n"):
-            ending = "\r\n"
-            stripped = line.rstrip("\r\n")
-        elif line.endswith("\n"):
-            ending = "\n"
-            stripped = line.rstrip("\n")
-        else:
-            ending = ""
-            stripped = line
-        m = _ITEM_RE.match(stripped)
+        m = _ITEM_RE.match(line.rstrip("\n"))
         if not m:
             raise ValueError(f"Line {line_index} is not a plan item: {line!r}")
-        lines[line_index] = f"{m.group(1)}[{new_status}] {m.group(3)}{ending}"
+        lines[line_index] = f"{m.group(1)}[{new_status}] {m.group(3)}\n"
         self.write_plan("".join(lines))
 
     # ------------------------------------------------------------------ #
