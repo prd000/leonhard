@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "session_start": [
+      {
+        "command": "cat .state/project.md 2>/dev/null && echo '---' && tail -50 .state/log.md 2>/dev/null || echo 'No PDH state found. Run /init to set up.'",
+        "description": "Load PDH state at session start"
+      }
+    ]
+  }
+}
