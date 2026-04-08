@@ -35,6 +35,13 @@
 - [x] `leonhard/cli.py` — interactive REPL (`python -m leonhard`), command parsing, user-defined command discovery from `commands/*.md` — All three prior issues resolved: (1) `_discover_user_commands` now excludes `p.stem.lower() != "readme"` — `commands/README.md` no longer appears as `/readme`; (2) `_cmd_init` calls `state.read_project()`, `state.read_plan()`, then `state.init_state(project_content, plan_content)` — no private `state._dir` access; (3) `_cmd_run` calls `build_repo_map(project_dir)` before `run_loop()`. Minor residual: repo map is built/displayed even when `.state/` is absent (guard is inside `run_loop`, not `_cmd_run`) — not a spec violation, just wasteful.
 - [x] Built-in commands: `/init`, `/run`, `/resume`, `/checkpoint`, `/eval`, `/plan`, `/config`, `/status`, `/help`, `/quit` — All 10 commands present and functional. `/plan` supports revision via planning agent when args provided. `/eval` appends to `log.md` on all verdict paths including FAIL. `__main__.py` correctly imports and calls `main()` — `python -m leonhard` works.
 
+## Segment 8: Conversational Chat Mode
+- [x] Add in-session conversation history (list of `{role, content}` dicts) to the REPL, reset on `/init` and on session start — `chat_history: list[dict] = []` initialized in `main()` before loop; `chat_history.clear()` called after `/init` completes. Correct.
+- [x] Route non-command REPL input to a chat handler — any text not starting with `/` is sent to the LLM as a user message — lines 52-55 route all non-`/` input to `_cmd_chat`. Correct.
+- [x] Build chat system prompt with project context (project.md summary, current plan status) so the LLM understands what it's working with — `_build_chat_system_prompt` injects `project.md` content and plan progress/next-item/flagged-count when `.state/` exists. Correct.
+- [x] Stream the LLM response to the terminal using the existing `OpenRouterAdapter.stream_chat`, appending both user and assistant turns to conversation history — fix verified: `except Exception as exc:  # noqa: BLE001` at line 633 catches all exception types including `httpx.TimeoutException` and `httpx.RequestError`; `chat_history.pop()` executes on every failure path; exception is not re-raised so it cannot escape to the outer REPL loop. History integrity maintained on all failure modes. Correct.
+- [x] Add `/clear` built-in command to reset conversation history without leaving the REPL; update `/help` output to document chat behavior — `/clear` routes to `_cmd_clear`; `_cmd_clear` calls `chat_history.clear()` and prints confirmation. `/help` table includes both `/clear` and `<any text>` entries. Correct.
+
 ## Evaluator Notes
 
 **2026-04-08 — Segment 1 item-level review (claude-sonnet-4-6)**
@@ -206,3 +213,29 @@ PASS. All three prior issues resolved and verified:
 3. `_update_project_after_item()` now tracks section context and replaces first non-blank body line of `## What's Next` with the next pending item description (or "Plan complete.") and `## Active Work` with "None." — actual file write confirmed via `state.write_project()`.
 
 All segment-level integration checks confirmed correct. Segments 6 and 7 complete.
+
+**2026-04-08 — Segment 8 segment-level review (claude-sonnet-4-6)**
+
+PARTIAL. Four items pass, one has a bug.
+
+Item 1 (conversation history): PASS. `chat_history: list[dict] = []` initialized in `main()` before the loop; `chat_history.clear()` called after `/init` returns. Session-start and `/init` reset both correct.
+
+Item 2 (route non-command input): PASS. Lines 52-55 in `main()` route all non-`/` input to `_cmd_chat`. Correct.
+
+Item 3 (chat system prompt with project context): PASS. `_build_chat_system_prompt` reads `project.md` and parses plan items when `.state/` exists; injects progress count, next item description, and flagged-item count. Degrades gracefully when no state exists (system prompt is the base persona only).
+
+Item 4 (stream LLM response, append history): PARTIAL. `adapter.stream_chat(messages)` is called correctly; chunks are accumulated and printed; `chat_history` is correctly appended on success; the `except OpenRouterError` branch pops the user turn on failure. Bug: `stream_chat` in `openrouter.py` can raise `httpx.TimeoutException` or `httpx.RequestError` (network errors) that are not subclasses of `OpenRouterError`. These are not caught in `_cmd_chat`. They propagate to `main()`'s outer `except Exception` handler (line 97-98), which prints the error but does not call `chat_history.pop()`. The user turn remains in history without a paired assistant turn for the rest of the session. Subsequent chat messages send this orphaned user turn to the model, producing incorrect conversation context.
+
+Item 5 (`/clear` and `/help` update): PASS. `/clear` routes to `_cmd_clear`; `chat_history.clear()` called, confirmation printed. `/help` table includes both the `/clear` entry and the `<any text>` chat-mode entry.
+
+Segment-level integration: `chat_history` is a list passed by reference to all callers — mutations (`.append()`, `.clear()`, `.pop()`) correctly reflect in `main()`. The system prompt is rebuilt on every call with current disk state. The `project_dir` parameter accepted by `_cmd_chat` is unused (dead parameter — only `state` is used for context). `_cmd_chat` creates a new `OpenRouterAdapter` instance on every invocation (wasteful but not incorrect). The `coding_agent` model slot is used for chat rather than a dedicated chat model — acceptable, as the spec defines only two model slots and does not specify a separate chat slot.
+
+Open issue requiring fix: `_cmd_chat` must catch `Exception` (or at minimum `httpx.RequestError` and `httpx.TimeoutException`) in addition to `OpenRouterError`, and call `chat_history.pop()` on any failure path, to prevent orphaned user turns from corrupting conversation history.
+
+**2026-04-08 — Segment 8 item 4 re-review after broadened exception catch (claude-sonnet-4-6)**
+
+PASS. Fix verified correct.
+
+`_cmd_chat` lines 633-636: `except Exception as exc:  # noqa: BLE001` replaces the prior `except OpenRouterError`. The broader handler catches all exception types including `httpx.TimeoutException`, `httpx.RequestError`, and any other runtime exception from `stream_chat` or the chunk-printing loop. `chat_history.pop()` executes unconditionally on every failure path. The exception is not re-raised, so it cannot escape to the outer REPL loop — verified: `_cmd_chat` is called at line 54 outside any enclosing `try` block (the only outer `try` at lines 42-46 catches only `EOFError`/`KeyboardInterrupt`). History integrity is maintained on all failure modes.
+
+All five Segment 8 items now PASS. Segment 8 complete.

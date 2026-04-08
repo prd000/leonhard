@@ -7,9 +7,9 @@ Leonhard is a lightweight, model-agnostic agent harness that runs user-defined s
 spec.md
 
 ## Current Status
-All 7 segments complete. Project implementation done.
+All 8 segments complete.
 
-**Progress:** 18/18 items complete
+**Progress:** 23/23 items complete
 
 ## Architecture Decisions
 - `.env` file used for API key storage; `python-dotenv` loads it automatically via `load_config()`. `leonhard.yaml` references the env var name (`OPENROUTER_API_KEY`), not the key itself.
@@ -25,6 +25,6 @@ None.
 None.
 
 ## What's Next
-Plan complete.
+All plan items complete. No pending work.
 
 ## Do Not
