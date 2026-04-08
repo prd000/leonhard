@@ -96,6 +96,25 @@ def _validate(raw: dict, path: Path) -> None:
     if not isinstance(models, dict):
         raise ValueError(f"{path}: 'models' must be a mapping")
 
+    for slot in ("coding_agent", "evaluator_agent"):
+        val = models.get(slot)
+        if val is not None and (not isinstance(val, str) or not val.strip()):
+            raise ValueError(
+                f"{path}: 'models.{slot}' must be a non-empty string"
+            )
+
+    openrouter = raw.get("openrouter", {})
+    if openrouter:
+        api_key_env = openrouter.get("api_key_env")
+        if api_key_env is not None and (not isinstance(api_key_env, str) or not api_key_env.strip()):
+            raise ValueError(
+                f"{path}: 'openrouter.api_key_env' must be a non-empty string"
+            )
+
+    commands_dir = raw.get("commands_dir")
+    if commands_dir is not None and not isinstance(commands_dir, str):
+        raise ValueError(f"{path}: 'commands_dir' must be a string")
+
     context = raw.get("context", {})
     if context:
         tokens = context.get("max_context_tokens")

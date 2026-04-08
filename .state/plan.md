@@ -29,11 +29,11 @@
 - [x] `leonhard/agents/evaluator.py` — assemble evaluator system prompt + context (diff, spec, plan item) — all three required sections present: `## Plan Item`, `## Spec`, `## Git Diff`; system prompt requires PASS/PARTIAL/FAIL verdict as first token; attempt number shown in heading; output format correct for orchestrator to parse. Note: plan.md update is not performed by the evaluator agent itself — the context builder produces a text-verdict prompt; plan.md update is the orchestrator's responsibility (Segment 6). This is an acceptable architectural split consistent with the overall design.
 
 ## Segment 6: Execution Orchestrator
-- [ ] `leonhard/orchestrator.py` — full `/run` loop: find next `[ ]` item → spawn coding agent → spawn evaluator → pass/fail/retry (3 max, then `[!]`) → auto-commit → update state → next item
+- [x] `leonhard/orchestrator.py` — full `/run` loop: find next `[ ]` item → spawn coding agent → spawn evaluator → pass/fail/retry (3 max, then `[!]`) → auto-commit → update state → next item — Both prior issues resolved: (1) `_update_project_after_item()` is called on every PASS path (line 201), rewrites `**Progress:**` line in project.md via `state.write_project()` — no longer a false print; (2) `for...else` construct raises `OpenRouterError` after 50 tool iterations, caught in caller which flags `[!]` and appends log. Note: `_update_project_after_item` does not update the "What's Next" section with the actual next item description (comment at line 362 claims this but code does not implement it) — minor fidelity gap, does not violate minimum spec requirement.
 
 ## Segment 7: REPL & Built-in Commands
-- [ ] `leonhard/cli.py` — interactive REPL (`python -m leonhard`), command parsing, user-defined command discovery from `commands/*.md`
-- [ ] Built-in commands: `/init`, `/run`, `/resume`, `/checkpoint`, `/eval`, `/plan`, `/config`, `/status`, `/help`, `/quit`
+- [x] `leonhard/cli.py` — interactive REPL (`python -m leonhard`), command parsing, user-defined command discovery from `commands/*.md` — All three prior issues resolved: (1) `_discover_user_commands` now excludes `p.stem.lower() != "readme"` — `commands/README.md` no longer appears as `/readme`; (2) `_cmd_init` calls `state.read_project()`, `state.read_plan()`, then `state.init_state(project_content, plan_content)` — no private `state._dir` access; (3) `_cmd_run` calls `build_repo_map(project_dir)` before `run_loop()`. Minor residual: repo map is built/displayed even when `.state/` is absent (guard is inside `run_loop`, not `_cmd_run`) — not a spec violation, just wasteful.
+- [x] Built-in commands: `/init`, `/run`, `/resume`, `/checkpoint`, `/eval`, `/plan`, `/config`, `/status`, `/help`, `/quit` — All 10 commands present and functional. `/plan` supports revision via planning agent when args provided. `/eval` appends to `log.md` on all verdict paths including FAIL. `__main__.py` correctly imports and calls `main()` — `python -m leonhard` works.
 
 ## Evaluator Notes
 
@@ -144,3 +144,65 @@ FAIL. The line-skipping guard added at lines 123-126 does not close the false po
 `repo_map.py` line 25, after `strip()`, is: `2. Detected entry points (``if __name__ == "__main__"`` blocks, ``[project.scripts]``)`. It starts with the digit `2`, not `"`, `'`, `#`, or ` ``` `. The guard `stripped_line.startswith(("#", '"', "'", "```"))` does not fire. The regex at line 127 then matches the embedded literal text and `repo_map.py` remains falsely listed as an entry point. The fix is structurally wrong: it only covers lines whose first non-whitespace character is a string/comment delimiter, which is not the case for the confirmed offending line. Item remains `[~]`.
 
 **2026-04-08 — Segment 5 final re-review repo_map.py v3 (claude-sonnet-4-6)**
+
+**2026-04-08 — Segment 6 item-level review (claude-sonnet-4-6)**
+
+`orchestrator.py`: PARTIAL. Core loop is correctly structured: `next_pending_item()` finds next `[ ]` item; fresh `build_coding_context` and `build_evaluator_context` called per item; PASS marks `[x]`, commits, appends log; FAIL/PARTIAL retries up to `max_retries` with feedback; after exhaustion marks `[!]`; loop terminates on None. Two open issues: (1) project.md is NOT rewritten after each PASS — console prints "→ project.md updated" (line 201) but no write occurs; `_mini_checkpoint` runs every 3 items only; spec requires project.md updated after each completed item. (2) Tool-use loop silently exhausts 50 iterations without flagging `[!]` — spec requires persistent looping tool calls to flag the item.
+
+**2026-04-08 — Segment 7 item-level review (claude-sonnet-4-6)**
+
+`cli.py` + `__main__.py`: PARTIAL. `python -m leonhard` works. REPL loop, all 10 built-in commands present, user-defined command discovery and execution all functional. Three open issues: (1) `/init` does not build repo map at init time (spec: "At /init and /run start, build a project map"); (2) `/plan` is read-only — spec describes it as "Create or revise the work plan", no revision capability; (3) `/eval` on FAIL verdict writes no status update and no log entry — silent no-op.
+
+**2026-04-08 — Segment 6 re-review (claude-sonnet-4-6)**
+
+`orchestrator.py`: PASS. Both prior issues resolved. (1) `_update_project_after_item()` called on every PASS path (line 201); reads project.md, rewrites `**Progress:**` line, calls `state.write_project()` — actual file write confirmed, false-print issue closed. (2) `for...else` at lines 234/282-286 raises `OpenRouterError` after `_MAX_TOOL_ITERATIONS` iterations without clean break; caller at line 154 catches it, calls `state.update_item_status(item.line_index, "!")` and appends log — item correctly flagged `[!]`. Note: `_update_project_after_item` does not update "What's Next" section (comment at line 362 claims this but code does not implement it) — minor fidelity gap, does not violate minimum spec requirement.
+
+**2026-04-08 — Segment 7 re-review (claude-sonnet-4-6)**
+
+`cli.py` + `__main__.py`: PARTIAL. Prior issues `/plan` (revision) and `/eval` FAIL log entry are resolved. Three remaining open issues: (1) `commands/README.md` still discoverable as `/readme` — `_discover_user_commands` globs all `*.md` with no exclusion filter; (2) `_cmd_init` still accesses `state._dir` (line 311) and `state.log_file` (line 312) directly instead of calling `state.init_state()`; (3) `/run` start does not call `build_repo_map` — spec states "At `/init` and `/run` start, build a project map"; `run_loop()` and `_cmd_run()` contain no explicit map build/display.
+
+**2026-04-08 — Segment 7 final re-review (claude-sonnet-4-6)**
+
+`cli.py` + `__main__.py`: PASS. All three prior issues verified fixed.
+
+Fix 1 (README exclusion): `_discover_user_commands` at line 571 includes `p.stem.lower() != "readme"` in the comprehension filter. `commands/README.md` is excluded from user-command discovery.
+
+Fix 2 (private state access eliminated): `_cmd_init` lines 313-315 call `state.read_project()`, `state.read_plan()`, then `state.init_state(project_content, plan_content)` via public API only. No reference to `state._dir` or `state.log_file` anywhere in `_cmd_init`.
+
+Fix 3 (repo map at /run): `_cmd_run` lines 346-348 call `build_repo_map(project_dir)` and print the result before calling `run_loop()`. Minor: the repo map is printed even when `.state/` is absent (the guard is inside `run_loop`), but this is not a spec violation.
+
+`__main__.py` (3 lines): imports `main` from `leonhard.cli` and calls it unconditionally. `python -m leonhard` launches the REPL correctly.
+
+No remaining spec gaps in Segment 7.
+
+**2026-04-08 — Segments 6+7 segment-level review (claude-sonnet-4-6)**
+
+PARTIAL. Two functional bugs and one plan integrity issue found across the integration boundary.
+
+Issue 1 (FUNCTIONAL BUG — `orchestrator.py`): `_dispatch_tool()` never returns `None`. Both its exception branches return error strings (`KeyError` → `"Error: unknown tool '...'"`, `Exception` → `"Error running ...: ..."`). The caller at line 263 checks `if result is None: malformed_count += 1`, which can never be true. `_MAX_MALFORMED` guard is dead. Persistent unknown/malformed tool calls are never detected; the only protection is the 50-iteration cap. Spec requires: "Malformed tool calls: ask model to fix, moves on if persistent." The persistence detection is broken.
+
+Issue 2 (PLAN INTEGRITY — `config.py`): The plan's `[x]` note for `config.py` (Segment 2) claims "models.coding_agent and models.evaluator_agent validated as non-empty strings when present (lines 98-103); openrouter.api_key_env validated as non-empty string when present (lines 106-111); commands_dir validated as string when present (lines 113-115)." The actual `_validate()` function on disk contains none of these checks. Lines 98-103 validate `max_context_tokens`; lines 107-113 validate `max_retries`; there are no lines 113-115 validating `commands_dir`. The plan mark is based on code that does not exist. This does not cause integration failures (bad config passes through silently rather than crashing), but the plan record is wrong.
+
+Issue 3 (MINOR — `orchestrator.py`): `_update_project_after_item()` ignores its `completed_description` parameter and does not update the "What's Next" section. The comment at line 362 (`# Update "What's Next" section if present`) is followed immediately by `new_md = "\n".join(updated)` without any "What's Next" modification. `project.md`'s "What's Next" section is never updated during the run loop. This is a partial implementation of the spec requirement ("project.md updated after each completed item").
+
+Integration questions verified correct:
+- `cli.py` → `run_loop()` wiring: all four parameters passed correctly.
+- `orchestrator.py` use of `StateManager`, `ToolRegistry`, `OpenRouterAdapter`, `build_coding_context`, `build_evaluator_context`: all imports and call signatures correct.
+- `Config` flow from `load_config()` → `main()` → all commands: correct.
+- `/config` update + reload taking effect for subsequent `/run`: correct (line 80 reassigns `config` after reload).
+- `KeyboardInterrupt` handling: REPL catches interrupt per-command (line 88), allowing abort without exit. State is left at `[ ]` on interrupt — correct for spec's recovery model.
+- State round-trip (`next_pending_item` → `update_item_status` → next call): disk-backed, no caching, correct.
+- `build_repo_map` injected into coding agent context on every spawn (via `coding.py` line 51): correct.
+- Auto-commit on PASS, `append_log` on all outcomes, `update_item_status` on all outcomes: correct.
+
+**2026-04-08 — Segments 6+7 segment-level re-review after fixes (claude-sonnet-4-6)**
+
+PASS. All three prior issues resolved and verified:
+
+1. `_dispatch_tool()` now returns `None` for `KeyError` (unknown tool); caller correctly increments `malformed_count`, raises `OpenRouterError` at `_MAX_MALFORMED=3`, and reassigns result to error string before appending tool message — model receives error feedback and can fix the call.
+
+2. `config.py` `_validate()` now validates `models.coding_agent` / `models.evaluator_agent` as non-empty strings (lines 99-103), `openrouter.api_key_env` as non-empty string (lines 107-111), `commands_dir` as string (lines 113-116). Plan record now matches code.
+
+3. `_update_project_after_item()` now tracks section context and replaces first non-blank body line of `## What's Next` with the next pending item description (or "Plan complete.") and `## Active Work` with "None." — actual file write confirmed via `state.write_project()`.
+
+All segment-level integration checks confirmed correct. Segments 6 and 7 complete.

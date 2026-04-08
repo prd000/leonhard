@@ -7,9 +7,9 @@ Leonhard is a lightweight, model-agnostic agent harness that runs user-defined s
 spec.md
 
 ## Current Status
-Segments 1–5 complete. 2 of 7 segments remaining.
+All 7 segments complete. Project implementation done.
 
-**Progress:** 14/18 items complete (all 14 through Segment 5 are `[x]`)
+**Progress:** 18/18 items complete
 
 ## Architecture Decisions
 - `.env` file used for API key storage; `python-dotenv` loads it automatically via `load_config()`. `leonhard.yaml` references the env var name (`OPENROUTER_API_KEY`), not the key itself.
@@ -19,17 +19,12 @@ Segments 1–5 complete. 2 of 7 segments remaining.
 - Evaluator plan.md updates are the orchestrator's responsibility, not the evaluator context builder's — clean separation of concerns.
 
 ## Active Work
-None — session ended after Segment 5.
+None.
 
 ## Known Issues
 None.
 
 ## What's Next
-Segment 6: Execution Orchestrator
-- `leonhard/orchestrator.py` — full `/run` loop: find next `[ ]` item → spawn coding agent → spawn evaluator → pass/fail/retry (3 max, then `[!]`) → auto-commit → update state → next item
-
-Segment 7: REPL & Built-in Commands
-- `leonhard/cli.py` — interactive REPL (`python -m leonhard`), command parsing, user-defined command discovery from `commands/*.md`
-- Built-in commands: `/init`, `/run`, `/resume`, `/checkpoint`, `/eval`, `/plan`, `/config`, `/status`, `/help`, `/quit`
+Plan complete.
 
 ## Do Not

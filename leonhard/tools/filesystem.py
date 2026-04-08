@@ -109,7 +109,7 @@ def search_files(
             continue
         for lineno, line in enumerate(text.splitlines(), start=1):
             if regex.search(line):
-                rel = str(file_path.relative_to(project_dir))
+                rel = str(file_path.relative_to(project_dir.resolve()))
                 results.append({"file": rel, "line": lineno, "content": line.rstrip()})
                 if len(results) >= max_results:
                     return results

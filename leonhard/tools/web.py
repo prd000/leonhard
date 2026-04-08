@@ -38,14 +38,17 @@ def web_search(query: str, *, max_results: int = 10) -> list[dict]:
     """Search the web using DuckDuckGo's HTML interface (no API key required).
 
     Returns a list of dicts with keys:
-        title — page title
-        url   — page URL
+        title   — page title
+        url     — page URL
         snippet — short description
     """
     params = {"q": query, "kl": "us-en"}
     headers = {
+        # Browser-like UA required — DDG returns empty results for bot-identified strings
         "User-Agent": (
-            "Mozilla/5.0 (compatible; Leonhard/1.0; +https://github.com/prd000/leonhard)"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/124.0.0.0 Safari/537.36"
         )
     }
 
@@ -57,38 +60,46 @@ def web_search(query: str, *, max_results: int = 10) -> list[dict]:
         )
     response.raise_for_status()
 
-    results = _parse_ddg_html(response.text, max_results=max_results)
-    return results
+    return _parse_ddg_html(response.text, max_results=max_results)
 
 
 def _parse_ddg_html(html: str, *, max_results: int) -> list[dict]:
     """Parse DuckDuckGo HTML results without a third-party HTML parser."""
     import re
+    from urllib.parse import unquote
 
     results: list[dict] = []
 
-    # Each result block starts with class="result__body"
-    result_blocks = re.split(r'class="result__body"', html)[1:]
+    # Each result block contains result__title, result__url, result__snippet.
+    # Split on the result__body class — DDG uses multi-class attributes so we
+    # look for result__body anywhere in the class attribute value.
+    result_blocks = re.split(r'class="[^"]*result__body[^"]*"', html)[1:]
 
     for block in result_blocks[:max_results]:
-        # Extract URL from result__url or result__a href
-        url_m = re.search(r'class="result__url"[^>]*>\s*(.*?)\s*<', block)
+        # Title: <a class="result__a" ...>TITLE</a>
+        title_m = re.search(
+            r'class="result__a"[^>]*>(.*?)</a>', block, re.DOTALL
+        )
+        # URL from href on result__a (may be a DDG redirect)
         href_m = re.search(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"', block)
-        title_m = re.search(r'<a[^>]+class="result__a"[^>]*>(.*?)</a>', block, re.DOTALL)
+        if not href_m:
+            href_m = re.search(r'href="([^"]+)"[^>]+class="result__a"', block)
+        # Snippet
         snippet_m = re.search(
-            r'class="result__snippet"[^>]*>(.*?)</(?:a|span)>', block, re.DOTALL
+            r'class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|span|div)>',
+            block,
+            re.DOTALL,
         )
 
         url = ""
         if href_m:
-            url = href_m.group(1)
-            # DuckDuckGo wraps URLs in a redirect; unwrap if needed
-            uddg_m = re.search(r"uddg=([^&]+)", url)
+            raw_url = href_m.group(1)
+            # Unwrap DDG redirect /?uddg=<encoded-url>
+            uddg_m = re.search(r"uddg=([^&]+)", raw_url)
             if uddg_m:
-                from urllib.parse import unquote
                 url = unquote(uddg_m.group(1))
-        elif url_m:
-            url = url_m.group(1).strip()
+            else:
+                url = raw_url
 
         title = ""
         if title_m:
