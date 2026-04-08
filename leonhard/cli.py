@@ -35,6 +35,9 @@ def main() -> None:
     project_dir = Path.cwd()
     state = StateManager()
 
+    # Conversation history for chat mode — reset on /init and session start
+    chat_history: list[dict] = []
+
     while True:
         try:
             raw = input(_PROMPT)
@@ -47,7 +50,8 @@ def main() -> None:
             continue
 
         if not line.startswith("/"):
-            console.print("[yellow]Commands start with /. Type /help for a list.[/yellow]")
+            # Route to chat handler
+            _cmd_chat(line, chat_history, config, project_dir, state)
             continue
 
         parts = shlex.split(line)
@@ -68,6 +72,7 @@ def main() -> None:
                 _cmd_checkpoint(state)
             elif cmd == "/init":
                 _cmd_init(args, config, project_dir, state)
+                chat_history.clear()
             elif cmd == "/run":
                 _cmd_run(args, config, project_dir, state)
             elif cmd == "/eval":
@@ -78,6 +83,8 @@ def main() -> None:
                 _cmd_config(args, config, project_dir)
                 # Reload config after update
                 config = _load_config_safe()
+            elif cmd == "/clear":
+                _cmd_clear(chat_history)
             else:
                 # Check user-defined commands
                 if not _try_user_command(cmd, args, config, project_dir, state):
@@ -111,8 +118,10 @@ def _cmd_help(config: Config, project_dir: Path) -> None:
         ("/plan", "Show the current work plan"),
         ("/config <key> <value>", "Update config (e.g. /config models.coding_agent deepseek/deepseek-r1)"),
         ("/status", "Show plan progress (X/Y items, flagged items)"),
+        ("/clear", "Reset conversation history (keep REPL running)"),
         ("/help", "List all commands"),
         ("/quit", "Exit the REPL"),
+        ("<any text>", "Chat with the LLM — project context injected automatically"),
     ]
     for cmd, desc in built_ins:
         table.add_row(cmd, desc)
@@ -551,6 +560,86 @@ def _cmd_config(args: list[str], config: Config, project_dir: Path) -> None:
         yaml.safe_dump(raw, fh, default_flow_style=False, allow_unicode=True)
 
     console.print(f"[green]Updated {key} = {value!r} in leonhard.yaml[/green]")
+
+
+# ---------------------------------------------------------------------------
+# Chat mode
+# ---------------------------------------------------------------------------
+
+
+def _build_chat_system_prompt(state: StateManager) -> str:
+    """Build a chat system prompt with project context."""
+    lines = [
+        "You are Leonhard, a helpful assistant for software development. "
+        "You have access to the current project context below."
+    ]
+
+    if state.state_exists():
+        project_md = state.read_project()
+        if project_md:
+            lines.append(f"\n## Project State\n{project_md}")
+
+        items = state.parse_plan_items()
+        if items:
+            done = sum(1 for it in items if it.status in ("x", "~"))
+            pending = [it for it in items if it.status == " "]
+            flagged = [it for it in items if it.status == "!"]
+            status_parts = [f"Progress: {done}/{len(items)} items complete."]
+            if pending:
+                status_parts.append(f"Next: {pending[0].description}")
+            if flagged:
+                status_parts.append(f"Flagged items: {len(flagged)}")
+            lines.append(f"\n## Plan Status\n" + " ".join(status_parts))
+
+    return "\n".join(lines)
+
+
+def _cmd_chat(
+    user_text: str,
+    chat_history: list[dict],
+    config: Config,
+    project_dir: Path,
+    state: StateManager,
+) -> None:
+    """Send user_text to the LLM and stream the response."""
+    try:
+        api_key = config.api_key
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return
+
+    system_prompt = _build_chat_system_prompt(state)
+
+    # Append user turn to history
+    chat_history.append({"role": "user", "content": user_text})
+
+    # Build messages: system + full history
+    messages: list[dict] = [{"role": "system", "content": system_prompt}] + chat_history
+
+    adapter = OpenRouterAdapter(
+        api_key,
+        config.models.coding_agent,
+        max_retries=config.execution.max_retries,
+    )
+
+    try:
+        chunks: list[str] = []
+        for chunk in adapter.stream_chat(messages):
+            console.print(chunk, end="", highlight=False)
+            chunks.append(chunk)
+        console.print()  # newline after streamed output
+        assistant_text = "".join(chunks)
+        chat_history.append({"role": "assistant", "content": assistant_text})
+    except OpenRouterError as exc:
+        console.print(f"[red]Chat error: {exc}[/red]")
+        # Remove the user turn we just added since we couldn't complete it
+        chat_history.pop()
+
+
+def _cmd_clear(chat_history: list[dict]) -> None:
+    """Reset conversation history."""
+    chat_history.clear()
+    console.print("[dim]Conversation history cleared.[/dim]")
 
 
 # ---------------------------------------------------------------------------
