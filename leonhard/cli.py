@@ -630,9 +630,9 @@ def _cmd_chat(
         console.print()  # newline after streamed output
         assistant_text = "".join(chunks)
         chat_history.append({"role": "assistant", "content": assistant_text})
-    except OpenRouterError as exc:
+    except Exception as exc:  # noqa: BLE001
         console.print(f"[red]Chat error: {exc}[/red]")
-        # Remove the user turn we just added since we couldn't complete it
+        # Remove the user turn we just added since we couldn't complete the response
         chat_history.pop()
 
 
