@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
 
 
 @dataclass
@@ -55,6 +56,8 @@ def load_config(path: Path | str | None = None) -> Config:
         path = Path("leonhard.yaml")
     else:
         path = Path(path)
+
+    load_dotenv()
 
     if not path.exists():
         return Config()
